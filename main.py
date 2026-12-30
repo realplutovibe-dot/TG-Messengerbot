@@ -351,10 +351,8 @@ async def admin_start(message: Message, state: FSMContext):
         },
     ]
     html = (
-        "<b>🛠 Admin Control Panel</b>
-"
-        f"<blockquote>Relay &amp; anonymous broadcast console • Storage: <code>{sync_label}</code></blockquote>
-"
+        "<b>🛠 Admin Control Panel</b>\n"
+        f"<blockquote>Relay &amp; anonymous broadcast console • Storage: <code>{sync_label}</code></blockquote>\n"
         f"👥 Users: <code>{len(db_get_users())}</code> | 📢 Chats: <code>{len(db_get_chats())}</code>"
     )
     await send_rich_or_html(bot, message.chat.id, html, reply_markup=main_menu_kb(), rich_blocks=rich_blocks)
@@ -364,8 +362,7 @@ async def admin_start(message: Message, state: FSMContext):
 async def cb_menu_home(callback: CallbackQuery, state: FSMContext):
     await state.clear()
     await callback.message.edit_text(
-        "<b>🛠 Admin Control Panel</b>
-<blockquote>Choose an action below:</blockquote>",
+        "<b>🛠 Admin Control Panel</b>\n<blockquote>Choose an action below:</blockquote>",
         reply_markup=main_menu_kb(),
         parse_mode=ParseMode.HTML,
     )
@@ -406,8 +403,7 @@ async def cb_users_list(callback: CallbackQuery, state: FSMContext):
     builder.row(styled_button("⬅️ Back to Menu", "menu:home", style="primary"))
 
     await callback.message.edit_text(
-        f"<b>👥 Users Contacted</b> <code>({len(users)})</code>
-<blockquote>Select a user to inspect history or reply:</blockquote>",
+        f"<b>👥 Users Contacted</b> <code>({len(users)})</code>\n<blockquote>Select a user to inspect history or reply:</blockquote>",
         reply_markup=builder.as_markup(),
         parse_mode=ParseMode.HTML,
     )
@@ -435,8 +431,7 @@ async def cb_user_view(callback: CallbackQuery, state: FSMContext):
     else:
         for sender, text, ts in msgs:
             prefix = "📩 <b>User</b>" if sender == "user" else "📤 <b>You</b>"
-            lines.append(f"{prefix} <code>({ts})</code>:
-{text}")
+            lines.append(f"{prefix} <code>({ts})</code>:\n{text}")
 
     builder = InlineKeyboardBuilder()
     builder.row(styled_button("✉️ Reply / Message User", f"user:reply:{user_id}", style="success"))
@@ -444,9 +439,7 @@ async def cb_user_view(callback: CallbackQuery, state: FSMContext):
     builder.row(styled_button("⬅️ Back to Users", "menu:users", style="primary"))
 
     await callback.message.edit_text(
-        "
-
-".join(lines)[:4000],
+        "\n\n".join(lines)[:4000],
         reply_markup=builder.as_markup(),
         parse_mode=ParseMode.HTML,
     )
@@ -459,8 +452,7 @@ async def cb_user_reply_prompt(callback: CallbackQuery, state: FSMContext):
     await state.set_state(AdminStates.replying_to_user)
     await state.update_data(target_user_id=user_id)
     await callback.message.answer(
-        f"✍️ Send the message for user <code>{user_id}</code>.
-<blockquote>Send /cancel to abort.</blockquote>",
+        f"✍️ Send the message for user <code>{user_id}</code>.\n<blockquote>Send /cancel to abort.</blockquote>",
         parse_mode=ParseMode.HTML,
     )
     await callback.answer()
@@ -504,8 +496,7 @@ async def cb_chats_list(callback: CallbackQuery, state: FSMContext):
     chats = db_get_chats()
     if not chats:
         await callback.message.edit_text(
-            "<b>📢 No groups or channels saved yet.</b>
-"
+            "<b>📢 No groups or channels saved yet.</b>\n"
             "<blockquote>Add this bot as an admin to your group or channel to register it.</blockquote>",
             reply_markup=back_to_menu_kb(),
             parse_mode=ParseMode.HTML,
@@ -521,8 +512,7 @@ async def cb_chats_list(callback: CallbackQuery, state: FSMContext):
     builder.row(styled_button("⬅️ Back to Menu", "menu:home", style="primary"))
 
     await callback.message.edit_text(
-        "<b>📢 Anonymous Broadcast Target</b>
-<blockquote>Select a group or channel:</blockquote>",
+        "<b>📢 Anonymous Broadcast Target</b>\n<blockquote>Select a group or channel:</blockquote>",
         reply_markup=builder.as_markup(),
         parse_mode=ParseMode.HTML,
     )
@@ -535,8 +525,7 @@ async def cb_chat_send_prompt(callback: CallbackQuery, state: FSMContext):
     await state.set_state(AdminStates.sending_to_chat)
     await state.update_data(target_chat_id=chat_id)
     await callback.message.answer(
-        f"✍️ Send the message to post anonymously to <code>{chat_id}</code>.
-<blockquote>Send /cancel to abort.</blockquote>",
+        f"✍️ Send the message to post anonymously to <code>{chat_id}</code>.\n<blockquote>Send /cancel to abort.</blockquote>",
         parse_mode=ParseMode.HTML,
     )
     await callback.answer()
@@ -652,10 +641,8 @@ async def user_to_admin(message: Message):
         lambda: bot.send_message(
             chat_id=ADMIN_ID,
             text=(
-                f"📩 <b>New message from:</b> {user.full_name} ({username_str})
-"
-                f"🆔 <code>{user.id}</code>
-"
+                f"📩 <b>New message from:</b> {user.full_name} ({username_str})\n"
+                f"🆔 <code>{user.id}</code>\n"
                 f"<blockquote>Swipe-reply above or click Reply.</blockquote>"
             ),
             reply_markup=builder.as_markup(),
