@@ -274,6 +274,7 @@ class AdminStates(StatesGroup):
     setting_welcome = State()
     setting_auto_reply = State()
     adding_force_join_link = State()
+    new_chat_target = State()
 
 
 async def check_force_joins(bot_instance: Bot, user_id: int):
@@ -333,6 +334,9 @@ def main_menu_kb() -> InlineKeyboardMarkup:
     builder.row(
         styled_button("👥 Users Contacted", callback_data="menu:users", style="primary"),
         styled_button("📢 Broadcast", callback_data="menu:chats", style="success"),
+    )
+    builder.row(
+        styled_button("✉️ Message New User", callback_data="menu:new_chat", style="success"),
     )
     builder.row(
         styled_button("⚙️ Bot Settings", callback_data="menu:settings", style="primary"),
@@ -560,6 +564,91 @@ async def cb_fj_rem(callback: CallbackQuery, state: FSMContext):
     await cb_force_join_menu(callback, state)
 
 
+@dp.callback_query(F.data == "menu:new_chat", F.from_user.id == ADMIN_ID)
+async def cb_new_chat(callback: CallbackQuery, state: FSMContext):
+    await state.clear()
+    await state.set_state(AdminStates.new_chat_target)
+    await callback.message.answer(
+        "✉️ <b>Message Any User</b>\n"
+        "<blockquote>Send the user's <b>numeric ID</b> (e.g. <code>123456789</code>) "
+        "or <b>username</b> (e.g. <code>@username</code> or <code>username</code>).\n\n"
+        "Send /cancel to abort.</blockquote>",
+        parse_mode=ParseMode.HTML,
+    )
+    await callback.answer()
+
+
+@dp.message(AdminStates.new_chat_target, F.from_user.id == ADMIN_ID)
+async def handle_new_chat_target(message: Message, state: FSMContext):
+    raw = (message.text or "").strip()
+    if not raw:
+        await message.answer("⚠️ Please send a valid user ID or username.")
+        return
+
+    target_user_id: Optional[int] = None
+    target_username = ""
+    target_full_name = ""
+
+    if raw.lstrip("-").isdigit():
+        target_user_id = int(raw)
+        try:
+            chat = await bot.get_chat(target_user_id)
+            if chat.type != "private":
+                await message.answer(
+                    f"⚠️ <b>That ID belongs to a {chat.type}, not a user.</b>\n"
+                    "<blockquote>Use the 📢 Broadcast feature for channels and groups.</blockquote>",
+                    parse_mode=ParseMode.HTML,
+                )
+                return
+            target_username = chat.username or ""
+            target_full_name = chat.full_name or str(target_user_id)
+        except Exception:
+            target_full_name = f"User {target_user_id}"
+    else:
+        username = raw.lstrip("@").strip()
+        if not username:
+            await message.answer("⚠️ Please send a valid username.")
+            return
+        try:
+            chat = await bot.get_chat(f"@{username}")
+            if chat.type != "private":
+                await message.answer(
+                    f"⚠️ <b>@{html.escape(username)} is a {chat.type}, not a user.</b>\n"
+                    "<blockquote>Use the 📢 Broadcast feature for channels and groups.</blockquote>",
+                    parse_mode=ParseMode.HTML,
+                )
+                return
+            target_user_id = chat.id
+            target_username = chat.username or username
+            target_full_name = chat.full_name or username
+        except Exception as e:
+            await message.answer(
+                f"❌ <b>Could not resolve username.</b>\n"
+                f"<blockquote>{html.escape(str(e))}</blockquote>\n"
+                "<i>Make sure the username is correct and that the bot can see the user "
+                "(the user must have started the bot at least once, or share a group with the bot).</i>",
+                parse_mode=ParseMode.HTML,
+            )
+            return
+
+    db_upsert_user(target_user_id, target_username or None, target_full_name)
+    await github_sync.push_db(f"chore: add user {target_user_id} via new-chat flow")
+
+    await state.set_state(AdminStates.replying_to_user)
+    await state.update_data(target_user_id=target_user_id)
+
+    username_display = f"@{html.escape(target_username)}" if target_username else "N/A"
+    await message.answer(
+        f"✅ <b>Target resolved.</b>\n"
+        f"<blockquote>Name: <b>{html.escape(target_full_name)}</b>\n"
+        f"ID: <code>{target_user_id}</code>\n"
+        f"Username: {username_display}</blockquote>\n\n"
+        "✍️ Now send the message you want to deliver (text, photo, video, file, etc.).\n"
+        "<blockquote>Send /cancel to abort.</blockquote>",
+        parse_mode=ParseMode.HTML,
+    )
+
+
 @dp.callback_query(F.data == "menu:users", F.from_user.id == ADMIN_ID)
 async def cb_users_list(callback: CallbackQuery, state: FSMContext):
     await state.clear()
@@ -716,16 +805,32 @@ async def handle_force_join_link(message: Message, state: FSMContext):
 async def handle_admin_reply_state(message: Message, state: FSMContext):
     data = await state.get_data()
     target_user_id = data["target_user_id"]
-    status = await message.answer("⏳ <i>Delivering reply...</i>", parse_mode=ParseMode.HTML)
+    status = await message.answer("⏳ <i>Delivering message...</i>", parse_mode=ParseMode.HTML)
     try:
-        await safe_call_with_retry(lambda: bot.copy_message(chat_id=target_user_id, from_chat_id=message.chat.id, message_id=message.message_id))
+        await safe_call_with_retry(lambda: bot.copy_message(
+            chat_id=target_user_id,
+            from_chat_id=message.chat.id,
+            message_id=message.message_id,
+        ))
         text_log = message.text or message.caption or "[Media/Attachment]"
         db_log_message(target_user_id, "admin", text_log)
         await github_sync.push_db(f"chore: log reply to {target_user_id}")
         await status.edit_text("✅ <b>Message sent to user.</b>", parse_mode=ParseMode.HTML)
         await message.answer(admin_panel_html(), reply_markup=main_menu_kb(), parse_mode=ParseMode.HTML)
     except Exception as e:
-        await status.edit_text(f"❌ Failed to send: <code>{e}</code>", parse_mode=ParseMode.HTML)
+        err = str(e).lower()
+        if any(k in err for k in ("chat not found", "user not found", "bot was blocked", "forbidden")):
+            await status.edit_text(
+                "❌ <b>Cannot deliver message.</b>\n"
+                "<blockquote>Telegram bots cannot initiate chats with users who have never started the bot, "
+                "or who have blocked the bot.\n\nThe user must open this bot and press /start first.</blockquote>",
+                parse_mode=ParseMode.HTML,
+            )
+        else:
+            await status.edit_text(
+                f"❌ Failed to send: <code>{html.escape(str(e))}</code>",
+                parse_mode=ParseMode.HTML,
+            )
     await state.clear()
 
 
